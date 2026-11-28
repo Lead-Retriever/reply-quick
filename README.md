@@ -32,6 +32,10 @@ Tip: open the receptionist desk in one tab and the firm dashboard in another. A 
 
 Both: Framework preset None, build command empty. The server runs on Render (see `server/`); its `APP_ORIGIN` setting must be `https://app.liveservice247.com`.
 
+## Server address
+
+The portal talks to the server at `https://api.liveservice247.com` (set in `app/js/config.js`). That is a custom domain on the Render server.
+
 ## Rebranding
 
 All colors and fonts live in `app/brand.css` (matched to the website). Replace that one file with the brand.css from the branding chat and every dashboard updates.

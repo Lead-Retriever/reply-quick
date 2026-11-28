@@ -72,7 +72,7 @@ export function mount(root) {
     const inc = desk.incoming; if (!inc) return;
     const known = lookupCaller(inc.phone);
     desk.call = {
-      id: 'call_' + Date.now(), firmId: inc.firmId, phone: inc.phone,
+      id: S.uid('call'), firmId: inc.firmId, phone: inc.phone,
       waitSec: Math.round((Date.now() - inc.queuedAt) / 1000),
       startedAt: Date.now(), muted: false, held: false, transfer: null, transferLog: [],
       known,
@@ -108,6 +108,7 @@ export function mount(root) {
       stage: c.form.callerType === 'New inquiry' ? (c.wrap.outcome === 'Consultation booked' ? 'consult' : 'inquiry') : null,
       revenue: 0,
       recording: !!S.getFirm(c.firmId).recordingEnabled,
+      textConsent: !!c.form.textConsent,
     };
     S.logCall(record);
     toast('Call saved to ' + S.getFirm(c.firmId).name + "'s dashboard");
@@ -163,6 +164,7 @@ export function mount(root) {
       <button class="btn ghost sm" data-do="simulate" title="Prototype only: rings a fake call. In the live version real calls ring here on their own.">Demo: simulate a call</button>
       <label class="check small" style="color:#fff" title="Prototype only: rings a fake call every 15 to 30 seconds so you can watch the flow without clicking."><input type="checkbox" id="autoSim" ${desk.auto ? 'checked' : ''}/> Demo: auto calls</label>
       <span class="small" style="opacity:.8">${esc(agent.name)}</span>
+      <button class="link-btn light" data-action="password">Password</button>
       <button class="btn ghost sm" data-action="logout">Log out</button>
     </div>`;
   }
@@ -212,6 +214,7 @@ export function mount(root) {
           <label class="field"><span>Caller type</span><select data-f="callerType">${['New inquiry', 'Existing client', 'Other'].map(o => `<option ${c.form.callerType === o ? 'selected' : ''}>${o}</option>`).join('')}</select></label>
           <label class="field"><span>Reason for calling</span><input type="text" data-f="reason" value="${esc(c.form.reason)}" /></label>
           <label class="field full"><span>Notes</span><textarea data-f="notes">${esc(c.form.notes)}</textarea></label>
+          <label class="check full"><input type="checkbox" data-f="textConsent" ${c.form.textConsent ? 'checked' : ''}/> <span class="info" tabindex="0" data-tip="Ask: 'Is it okay if we text you at this number?' Check only if they say yes.">Caller agreed to receive texts<i aria-hidden="true">i</i></span></label>
         </div>
       </div>`;
     }
@@ -345,7 +348,7 @@ export function mount(root) {
   function onInput(e) {
     if (desk.mode === 'messages' && inbox.onInput(e, root)) return;
     const el = e.target;
-    if (el.dataset.f && desk.call) desk.call.form[el.dataset.f] = el.value;
+    if (el.dataset.f && desk.call) desk.call.form[el.dataset.f] = el.type === 'checkbox' ? el.checked : el.value;
     if (el.dataset.w && desk.call) desk.call.wrap[el.dataset.w] = el.type === 'checkbox' ? el.checked : el.value;
   }
   function onChange(e) {

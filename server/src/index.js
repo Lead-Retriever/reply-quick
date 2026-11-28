@@ -13,19 +13,20 @@ import twilio from 'twilio';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createApi } from './api.js';
 
 const {
   PORT = 3000, DATABASE_URL, JWT_SECRET = 'dev-only-secret', APP_ORIGIN = '*', PUBLIC_URL = '',
-  TWILIO_AUTH_TOKEN, ADMIN_EMAIL, ADMIN_PASSWORD, ADMIN_NAME = 'ReplyQuick Admin',
+  TWILIO_AUTH_TOKEN, ADMIN_EMAIL, ADMIN_PASSWORD, ADMIN_NAME = 'Live Service Admin',
 } = process.env;
 
 const db = new pg.Pool({ connectionString: DATABASE_URL, ssl: DATABASE_URL && !DATABASE_URL.includes('localhost') ? { rejectUnauthorized: false } : false });
 const app = express();
-app.use(cors({ origin: APP_ORIGIN === '*' ? true : APP_ORIGIN.split(',') }));
+app.use(cors({ origin: APP_ORIGIN === '*' ? true : APP_ORIGIN.split(',').map(s => s.trim()) }));
 app.use(express.json());
 app.use(express.urlencoded({ extended: false })); // Twilio posts form-encoded
 
-app.get('/', (_req, res) => res.send('ReplyQuick server is running. Health check: /health'));
+app.get('/', (_req, res) => res.send('Live Service 24/7 server is running. Health check: /health'));
 
 // ---------- Health (Render health check + uptime monitor) ----------
 app.get('/health', async (_req, res) => {
@@ -34,13 +35,29 @@ app.get('/health', async (_req, res) => {
 });
 
 // ---------- Auth ----------
+// Simple brute-force guard: 10 failed logins per IP per 15 minutes.
+const fails = new Map();
+function tooMany(ip) {
+  const now = Date.now(); const f = fails.get(ip);
+  if (!f || now - f.first > 15 * 60 * 1000) return false;
+  return f.count >= 10;
+}
+function noteFail(ip) {
+  const now = Date.now(); const f = fails.get(ip);
+  if (!f || now - f.first > 15 * 60 * 1000) fails.set(ip, { first: now, count: 1 }); else f.count++;
+}
+
 app.post('/api/auth/login', async (req, res) => {
+  const ip = req.headers['x-forwarded-for']?.split(',')[0].trim() || req.socket.remoteAddress;
+  if (tooMany(ip)) return res.status(429).json({ error: 'Too many attempts. Try again in 15 minutes.' });
   const { email, password } = req.body || {};
-  const { rows } = await db.query('select * from users where lower(email) = lower($1) and active', [email || '']);
+  const { rows } = await db.query(
+    'select us.*, a.id as agent_id from users us left join agents a on a.user_id = us.id where lower(us.email) = lower($1) and us.active', [String(email || '').trim()]);
   const u = rows[0];
-  if (!u || !(await bcrypt.compare(password || '', u.password_hash))) return res.status(401).json({ error: 'Invalid email or password' });
+  if (!u || !(await bcrypt.compare(password || '', u.password_hash))) { noteFail(ip); return res.status(401).json({ error: 'Invalid email or password' }); }
+  fails.delete(ip);
   const token = jwt.sign({ sub: u.id, role: u.role, firmId: u.firm_id }, JWT_SECRET, { expiresIn: '12h' });
-  res.json({ token, user: { id: u.id, name: u.name, email: u.email, role: u.role, firmId: u.firm_id } });
+  res.json({ token, user: { id: u.id, name: u.name, email: u.email, role: u.role, firmId: u.firm_id || undefined, agentId: u.agent_id || undefined } });
 });
 
 function auth(...roles) {
@@ -65,29 +82,9 @@ app.get('/api/me', auth(), async (req, res) => {
   res.json(rows[0] || null);
 });
 
-app.get('/api/calls', auth('admin', 'firm'), async (req, res) => {
-  const firmId = firmScope(req);
-  const { rows } = await db.query(
-    `select * from calls where ($1::uuid is null or firm_id = $1) order by started_at desc limit 500`, [firmId]);
-  res.json(rows);
-});
 
-// Admin creates every account (no public signup).
-app.post('/api/users', auth('admin'), async (req, res) => {
-  const { email, password, name, role, firmId } = req.body || {};
-  if (!email || !password || !name || !['admin', 'firm', 'receptionist'].includes(role)) return res.status(400).json({ error: 'Missing fields' });
-  const hash = await bcrypt.hash(password, 10);
-  try {
-    const { rows } = await db.query(
-      'insert into users (email, password_hash, name, role, firm_id) values ($1,$2,$3,$4,$5) returning id, email, name, role, firm_id',
-      [email, hash, name, role, role === 'firm' ? firmId : null]);
-    if (role === 'receptionist') await db.query('insert into agents (user_id) values ($1)', [rows[0].id]);
-    await db.query('insert into audit_log (user_id, action, detail) values ($1, $2, $3)', [req.user.sub, 'Account created', email + ' (' + role + ')']);
-    res.json(rows[0]);
-  } catch (e) {
-    res.status(400).json({ error: e.code === '23505' ? 'Email already in use' : 'Could not create account' });
-  }
-});
+
+app.use('/api', createApi(db, auth));
 
 // ---------- Twilio inbound (Phase 3) ----------
 // Every ReplyQuick number's Voice webhook points here: POST {PUBLIC_URL}/twilio/voice
@@ -134,7 +131,8 @@ async function setup() {
   }
 }
 
+if (!process.env.JWT_SECRET) console.warn('WARNING: JWT_SECRET is not set. Set it in Render > Environment.');
 if (!DATABASE_URL) { console.error('DATABASE_URL is missing. Add it in Render > Environment.'); process.exit(1); }
 setup()
-  .then(() => app.listen(PORT, () => console.log('ReplyQuick server listening on ' + PORT)))
+  .then(() => app.listen(PORT, () => console.log('Live Service 24/7 server listening on ' + PORT)))
   .catch((e) => { console.error('Startup failed:', e.message); process.exit(1); });

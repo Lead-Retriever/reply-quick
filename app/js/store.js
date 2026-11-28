@@ -6,7 +6,7 @@
 // only call these functions, so they will not need to change.
 // ============================================================
 
-const KEY = 'ls_demo_v5';
+const KEY = 'ls_demo_v6';
 const listeners = new Set();
 
 // ---------- Seeded random so demo data looks the same each reset ----------
@@ -17,7 +17,8 @@ function rng(seed) {
 
 const DAY = 86400000;
 const pad = (n) => String(n).padStart(2, '0');
-export const uid = (p) => p + '_' + Math.random().toString(36).slice(2, 9);
+// Ids are real UUIDs so the same records can be saved to the server database.
+export const uid = (p) => (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : p + '_' + Math.random().toString(36).slice(2, 11);
 
 const WEEK_9_5 = {
   mon: { open: '09:00', close: '17:00' }, tue: { open: '09:00', close: '17:00' },
@@ -222,42 +223,124 @@ function seed() {
   return { version: 4, firms, agents, users, calls, tasks, audit, onboardingDrafts: [], conversations };
 }
 
-// ---------- Persistence ----------
+// ---------- Two modes ----------
+// DEMO: the @liveservice247.demo / @morganlaw.demo accounts. Data lives in this browser only.
+// LIVE: real accounts. Data comes from the server (API_URL) and every change is saved there.
+import { API_URL } from './config.js';
+
+const SESSION = 'ls_session';
+let session = readSession();
 let state;
-function load() {
-  try {
-    const raw = localStorage.getItem(KEY);
-    if (raw) return JSON.parse(raw);
-  } catch (e) { /* storage blocked or corrupt: fall through to fresh seed */ }
+let mode = session ? session.mode : 'demo';
+
+function readSession() { try { return JSON.parse(localStorage.getItem(SESSION) || 'null'); } catch (e) { return null; } }
+function writeSession(s) { session = s; try { if (s) localStorage.setItem(SESSION, JSON.stringify(s)); else localStorage.removeItem(SESSION); } catch (e) { /* ignore */ } }
+export const isLive = () => mode === 'live';
+
+function loadDemo() {
+  try { const raw = localStorage.getItem(KEY); if (raw) return JSON.parse(raw); } catch (e) { /* fall through */ }
   return seed();
 }
+function emptyState() { return { firms: [], agents: [], users: [], calls: [], tasks: [], audit: [], onboardingDrafts: [], conversations: [] }; }
+function notify() { listeners.forEach(fn => { try { fn(); } catch (e) { console.error(e); } }); }
 function save() {
-  try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { /* ignore in prototype */ }
-  listeners.forEach(fn => fn());
+  if (mode === 'demo') { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { /* ignore */ } }
+  notify();
 }
-state = load();
+state = mode === 'live' ? emptyState() : loadDemo();
 
-// Keep tabs in sync: a call logged in the receptionist tab shows up in an open firm tab.
+// Keep demo tabs in sync: a call logged in the receptionist tab shows up in an open firm tab.
 window.addEventListener('storage', (e) => {
-  if (e.key === KEY && e.newValue) { try { state = JSON.parse(e.newValue); listeners.forEach(fn => fn()); } catch (err) { /* ignore */ } }
+  if (mode === 'demo' && e.key === KEY && e.newValue) { try { state = JSON.parse(e.newValue); notify(); } catch (err) { /* ignore */ } }
 });
 
 export function subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); }
-export function resetDemo() { state = seed(); save(); }
+export function resetDemo() { if (mode === 'demo') { state = seed(); save(); } }
+
+// ---------- Server calls (live mode) ----------
+let queue = Promise.resolve();
+let pending = 0;
+let lastWrite = 0;
+let onError = (msg) => console.error(msg);
+export function onApiError(fn) { onError = fn; }
+
+async function request(method, path, body) {
+  const res = await fetch(API_URL + path, {
+    method, headers: { 'Content-Type': 'application/json', ...(session && session.token ? { Authorization: 'Bearer ' + session.token } : {}) },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  let data = null; try { data = await res.json(); } catch (e) { /* empty */ }
+  if (res.status === 401 && session) { writeSession(null); location.hash = '#/login'; location.reload(); }
+  if (!res.ok) throw new Error((data && data.error) || 'Something went wrong. Please try again.');
+  return data;
+}
+// Writes run one at a time, in order, so e.g. a new firm exists before its owner login is created.
+function send(method, path, body) {
+  if (mode !== 'live') return Promise.resolve();
+  pending++; lastWrite = Date.now();
+  const p = queue.then(() => request(method, path, body)).catch((e) => { onError(e.message); refresh(); }).finally(() => { pending--; lastWrite = Date.now(); });
+  queue = p;
+  return p;
+}
+
+// Merge fresh server data into the existing objects so open screens keep working.
+function mergeList(oldList, newList) {
+  const byId = new Map(oldList.map(o => [o.id, o]));
+  return newList.map(n => { const o = byId.get(n.id); if (o) { Object.keys(o).forEach(k => { if (!(k in n)) delete o[k]; }); return Object.assign(o, n); } return n; });
+}
+async function refresh() {
+  if (mode !== 'live') return;
+  const data = await request('GET', '/api/bootstrap');
+  for (const k of Object.keys(emptyState())) state[k] = mergeList(state[k] || [], data[k] || []);
+  notify();
+}
+let poller = null;
+function startPolling() {
+  clearInterval(poller);
+  poller = setInterval(() => { if (mode === 'live' && !pending && Date.now() - lastWrite > 4000 && !document.hidden) refresh().catch(() => {}); }, 20000);
+}
+
+// Call once before the first screen draws.
+export async function init() {
+  if (mode === 'live') {
+    try { await refresh(); startPolling(); }
+    catch (e) { writeSession(null); mode = 'demo'; state = loadDemo(); }
+  }
+}
 
 // ---------- Auth ----------
-const SESSION = 'rq_session';
-export function login(email, password) {
-  const u = state.users.find(x => x.email.toLowerCase() === String(email).trim().toLowerCase() && x.password === password);
-  if (!u) return null;
-  try { localStorage.setItem(SESSION, u.id); } catch (e) { /* ignore */ }
-  return u;
+const isDemoEmail = (e) => /\.demo$/i.test(String(e).trim());
+export async function login(email, password) {
+  if (isDemoEmail(email)) {
+    if (mode === 'live') { mode = 'demo'; state = loadDemo(); }
+    const u = state.users.find(x => x.email.toLowerCase() === String(email).trim().toLowerCase() && x.password === password);
+    if (!u) return { error: "That email and password don't match an account." };
+    writeSession({ mode: 'demo', userId: u.id });
+    return { user: u };
+  }
+  try {
+    const data = await request('POST', '/api/auth/login', { email, password });
+    writeSession({ mode: 'live', token: data.token, user: data.user });
+    mode = 'live'; state = emptyState();
+    await refresh(); startPolling();
+    return { user: data.user };
+  } catch (e) {
+    return { error: e.message === 'Failed to fetch' ? "Can't reach the server. Check your connection and try again." : e.message };
+  }
 }
-export function logout() { try { localStorage.removeItem(SESSION); } catch (e) { /* ignore */ } }
+export function logout() { writeSession(null); clearInterval(poller); if (mode === 'live') { mode = 'demo'; state = loadDemo(); } }
 export function currentUser() {
-  let id = null;
-  try { id = localStorage.getItem(SESSION); } catch (e) { /* ignore */ }
-  return state.users.find(u => u.id === id) || null;
+  if (!session) return null;
+  if (session.mode === 'live') return session.user;
+  return state.users.find(u => u.id === session.userId) || null;
+}
+export async function changePassword(current, next) {
+  if (mode !== 'live') return { error: 'Demo accounts use the password "demo".' };
+  try { await request('POST', '/api/auth/password', { current, next }); return { ok: true }; } catch (e) { return { error: e.message }; }
+}
+export async function resetPassword(userId, password) {
+  if (mode !== 'live') return { ok: true };
+  try { await request('POST', '/api/users/' + userId + '/password', { password }); return { ok: true }; } catch (e) { return { error: e.message }; }
 }
 
 // ---------- Reads ----------
@@ -271,13 +354,13 @@ export const getTasks = (firmId) => firmId ? state.tasks.filter(t => t.firmId ==
 export const getAudit = () => state.audit;
 
 // Estimated share of calls a firm answers on its own without Live Service 24/7.
-// Used for the "without Live Service 24/7" comparison on the firm overview. Change it here.
+// Used for the "without us" comparison on the firm overview. Change it here.
 export const BASELINE_ANSWER_RATE = 0.7;
 export const getDrafts = () => state.onboardingDrafts;
 export const getConversations = (firmIds) => (state.conversations || []).filter(c => !firmIds || firmIds.includes(c.firmId)).sort((a, b) => b.updatedAt - a.updatedAt);
 export const getConversation = (id) => (state.conversations || []).find(c => c.id === id);
 
-// ---------- Writes ----------
+// ---------- Writes (update the screen now, then save to the server in live mode) ----------
 export function audit(action, detail) {
   const u = currentUser();
   state.audit.unshift({ id: uid('aud'), at: Date.now(), by: u ? u.name : 'system', action, detail });
@@ -285,7 +368,9 @@ export function audit(action, detail) {
 }
 export function updateFirm(id, patch) {
   const f = getFirm(id); if (!f) return;
-  Object.assign(f, patch); audit('Firm settings updated', f.name + (patch._what ? ': ' + patch._what : '')); delete f._what; save();
+  const what = patch._what; const clean = { ...patch }; delete clean._what;
+  Object.assign(f, clean); audit('Firm settings updated', f.name + (what ? ': ' + what : '')); save();
+  send('PATCH', '/api/firms/' + id, { ...clean, _what: what });
 }
 export function setAgentStatus(agentId, status) {
   const a = getAgent(agentId); if (!a) return;
@@ -293,15 +378,18 @@ export function setAgentStatus(agentId, status) {
   if (status === 'offline') a.shiftStart = null;
   else if (!a.shiftStart) a.shiftStart = Date.now();
   save();
+  send('PUT', '/api/agents/' + agentId + '/status', { status });
 }
 export function updateCall(id, patch, logText) {
   const c = state.calls.find(x => x.id === id); if (!c) return;
   Object.assign(c, patch); if (logText) audit(logText[0], logText[1]); save();
+  send('PATCH', '/api/calls/' + id, patch);
 }
 export function setCalendar(firmId, provider, account) {
   const f = getFirm(firmId); if (!f) return;
   f.calendars = f.calendars || {}; f.calendars[provider] = account;
   audit(account ? 'Calendar connected' : 'Calendar disconnected', f.name + ': ' + (provider === 'google' ? 'Google' : 'Outlook') + (account ? ' (' + account + ')' : '')); save();
+  send('PUT', '/api/firms/' + firmId + '/calendars', { calendars: f.calendars });
 }
 export function startConversation({ firmId, name, phone, email, callId }) {
   state.conversations = state.conversations || [];
@@ -309,25 +397,40 @@ export function startConversation({ firmId, name, phone, email, callId }) {
   if (existing) return existing.id;
   const conv = { id: uid('conv'), firmId, callId: callId || null, name: name || 'Unknown', phone: phone || '', email: email || '', unread: false, messages: [], updatedAt: Date.now() };
   state.conversations.push(conv); save();
+  send('POST', '/api/conversations', conv);
   return conv.id;
 }
-export function updateConversation(id, patch) { const c = getConversation(id); if (c) { Object.assign(c, patch); save(); } }
+export function updateConversation(id, patch) {
+  const c = getConversation(id); if (!c) return;
+  Object.assign(c, patch); save();
+  send('PATCH', '/api/conversations/' + id, patch);
+}
 export function addMessage(convId, msg) {
   const c = getConversation(convId); if (!c) return;
-  c.messages.push({ id: uid('msg'), at: Date.now(), ...msg });
+  const m = { id: uid('msg'), at: Date.now(), ...msg };
+  c.messages.push(m);
   c.updatedAt = Date.now(); if (msg.dir === 'in') c.unread = true;
   save();
+  send('POST', '/api/conversations/' + convId + '/messages', m);
 }
-export function logCall(call) { state.calls.unshift(call); save(); }
+export function logCall(call) {
+  state.calls.unshift(call); save();
+  send('POST', '/api/calls', { ...call, simulated: true });
+}
 export function addTask(task) { state.tasks.unshift(task); save(); }
 export function toggleTask(id) { const t = state.tasks.find(x => x.id === id); if (t) { t.done = !t.done; save(); } }
 export function addUser(user) {
   if (state.users.some(u => u.email.toLowerCase() === user.email.toLowerCase())) return 'An account with that email already exists.';
+  if (mode === 'live' && String(user.password || '').length < 8) return 'Password must be at least 8 characters.';
+  const id = uid('u');
   if (user.role === 'receptionist') {
     const agent = { id: uid('agent'), name: user.name, email: user.email, status: 'offline', firmIds: state.firms.map(f => f.id), shiftStart: null };
     state.agents.push(agent); user.agentId = agent.id;
   }
-  state.users.push({ id: uid('u'), ...user }); audit('Account created', user.email + ' (' + user.role + ')'); save();
+  const local = { id, ...user };
+  if (mode === 'live') delete local.password;
+  state.users.push(local); audit('Account created', user.email + ' (' + user.role + ')'); save();
+  send('POST', '/api/users', { id, ...user });
   return null;
 }
 export function removeUser(id) {
@@ -335,19 +438,30 @@ export function removeUser(id) {
   state.users = state.users.filter(x => x.id !== id);
   if (u.agentId) state.agents = state.agents.filter(a => a.id !== u.agentId);
   audit('Account removed', u.email); save();
+  send('DELETE', '/api/users/' + id);
 }
-export function setAgentFirms(agentId, firmIds) { const a = getAgent(agentId); if (a) { a.firmIds = firmIds; audit('Agent assignments changed', a.name); save(); } }
+export function setAgentFirms(agentId, firmIds) {
+  const a = getAgent(agentId); if (!a) return;
+  a.firmIds = firmIds; audit('Agent assignments changed', a.name); save();
+  send('PUT', '/api/agents/' + agentId + '/firms', { firmIds });
+}
 export function addFirm(firm) {
   state.firms.push(firm);
   state.agents.forEach(a => { if (!a.firmIds.includes(firm.id)) a.firmIds.push(firm.id); });
   audit('Firm activated', firm.name); save();
+  send('POST', '/api/firms', firm);
 }
 export function saveDraft(draft) {
   const i = state.onboardingDrafts.findIndex(d => d.id === draft.id);
   if (i >= 0) state.onboardingDrafts[i] = draft; else state.onboardingDrafts.unshift(draft);
   save();
+  // The temporary password is not stored on the server with the draft.
+  send('PUT', '/api/drafts/' + draft.id, { ...draft, login: { ...(draft.login || {}), password: '' } });
 }
-export function deleteDraft(id) { state.onboardingDrafts = state.onboardingDrafts.filter(d => d.id !== id); save(); }
+export function deleteDraft(id) {
+  state.onboardingDrafts = state.onboardingDrafts.filter(d => d.id !== id); save();
+  send('DELETE', '/api/drafts/' + id);
+}
 
 // ---------- Helpers ----------
 export function fmtPhone(e164) {

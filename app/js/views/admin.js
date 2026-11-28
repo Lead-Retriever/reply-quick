@@ -45,7 +45,7 @@ export function mount(root, args) {
     const firms = S.getFirms();
     return {
       title: 'Overview', subtitle: 'Live view across every firm and receptionist.',
-      actions: '<button class="btn sm" data-action="reset-demo">Reset demo data</button>',
+      actions: S.isLive() ? '' : '<button class="btn sm" data-action="reset-demo">Reset demo data</button>',
       body: `
       <div class="grid grid-4">
         <div class="stat"><div class="stat-label">Receptionists online</div><div class="stat-value">${online.length} / ${agents.length}</div><div class="stat-sub">${agents.filter(a => a.status === 'available').length} available right now</div></div>
@@ -259,7 +259,7 @@ export function mount(root, args) {
         <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Firm</th><th></th></tr></thead>
         <tbody>${users.map(u => `<tr><td><b>${esc(u.name)}</b></td><td>${esc(u.email)}</td><td><span class="tag">${roleLabel[u.role]}</span></td>
           <td>${u.firmId ? esc(S.getFirm(u.firmId)?.name || '') : ''}</td>
-          <td>${u.id === S.currentUser().id ? '<span class="small muted">You</span>' : `<button class="btn sm" data-del-user="${u.id}">Remove</button>`}</td></tr>`).join('')}</tbody></table></div></div>`,
+          <td style="white-space:nowrap">${u.id === S.currentUser().id ? '<span class="small muted">You</span>' : `<button class="btn sm" data-reset-pw="${u.id}">Reset password</button> <button class="btn sm" data-del-user="${u.id}">Remove</button>`}</td></tr>`).join('')}</tbody></table></div></div>`,
       after: () => root.querySelector('#newUser').addEventListener('click', newUser),
     };
   }
@@ -285,6 +285,22 @@ export function mount(root, args) {
       const err = S.addUser(u);
       if (err) { const x = el.querySelector('#uErr'); x.textContent = err; x.classList.remove('hidden'); return; }
       close(); toast('Account created for ' + u.email);
+    });
+  }
+
+  function resetPw(userId) {
+    const u = S.getUsers().find(x => x.id === userId); if (!u) return;
+    const temp = tempPassword();
+    const { el, close } = openPanel(`
+      <div class="card-head"><h2>Reset password</h2><button class="btn sm" data-close>Close</button></div>
+      <p class="muted">${esc(u.name)} · ${esc(u.email)}</p>
+      <form class="stack" id="rpForm"><label class="field"><span>New temporary password</span><input type="text" name="pw" value="${temp}" minlength="8" required /></label>
+      <div class="error hidden" id="rpErr"></div><button class="btn primary" type="submit">Set password</button></form>`, { center: true });
+    el.querySelector('#rpForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const r = await S.resetPassword(userId, e.target.pw.value);
+      if (r.error) { const x = el.querySelector('#rpErr'); x.textContent = r.error; x.classList.remove('hidden'); return; }
+      close(); toast('Password set. Send it to ' + u.name.split(' ')[0] + '.');
     });
   }
 
@@ -397,6 +413,7 @@ export function mount(root, args) {
     const row = e.target.closest('[data-call]'); if (row) return openCall(row.dataset.call);
     const fr = e.target.closest('[data-firm]'); if (fr) { location.hash = '#/admin/firms/' + fr.dataset.firm; return; }
     const as = e.target.closest('[data-assign]'); if (as) return assignFirms(as.dataset.assign);
+    const rp = e.target.closest('[data-reset-pw]'); if (rp) return resetPw(rp.dataset.resetPw);
     const du = e.target.closest('[data-del-user]'); if (du) { if (confirm('Remove this account?')) S.removeUser(du.dataset.delUser); return; }
     const dd = e.target.closest('[data-del-draft]'); if (dd) { if (confirm('Delete this onboarding?')) S.deleteDraft(dd.dataset.delDraft); return; }
     const rm = e.target.closest('[data-remove-row]'); if (rm) rm.closest('.repeat-row').remove();
@@ -529,7 +546,7 @@ function scriptOutput(d) {
     <ol class="checklist">${checklist(d.firm.name || 'the firm', rq, nums).map(s => `<li>${esc(s)}</li>`).join('')}</ol>`;
 }
 
-function tempPassword() { return 'rq-' + Math.random().toString(36).slice(2, 8); }
+function tempPassword() { const a = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKMNPQRSTUVWXYZ23456789'; let s = ''; const r = new Uint32Array(12); crypto.getRandomValues(r); r.forEach(n => { s += a[n % a.length]; }); return s; }
 
 function copy(text) {
   const done = () => toast('Script copied');

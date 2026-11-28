@@ -42,16 +42,16 @@ export function mount(root, args) {
     const afterHours = calls.filter(c => !S.officeOpenAt(firm, c.startedAt)).length;
     const booked = calls.filter(c => c.outcome === 'Consultation booked').length;
     const pct = (a, b) => b ? Math.round((a / b) * 100) + '%' : '0%';
-    const stages = [
-      { label: 'Calls answered', value: s.answered, sub: 'Every call picked up live', without: w.answered },
-      { label: 'New leads', value: s.newInquiries, sub: pct(s.newInquiries, s.answered) + ' of calls', without: w.leads },
-      { label: 'Consultations', value: s.consults, sub: pct(s.consults, s.newInquiries) + ' of leads', without: w.consults },
-      { label: 'Retained clients', value: s.retained, sub: pct(s.retained, s.consults) + ' of consultations', without: w.retained },
-      { label: 'Revenue', value: S.fmtMoney(s.revenue), sub: s.retained ? S.fmtMoney(s.revenue / s.retained) + ' per client' : '', without: S.fmtMoney(w.revenue), money: true },
-    ];
     const rangeLabel = { '7': 'the last 7 days', '30': 'the last 30 days', '0': 'all time' }[range];
+    const stages = [
+      { label: 'Calls answered', value: s.answered, sub: 'Every call picked up live', without: w.answered, tip: 'About ' + missed.calls + ' fewer calls answered. Estimate, assuming your office would answer about ' + Math.round(k * 100) + '% of calls on its own.' },
+      { label: 'New leads', value: s.newInquiries, sub: pct(s.newInquiries, s.answered) + ' of calls', without: w.leads, tip: 'About ' + (s.newInquiries - w.leads) + ' fewer new leads. Estimate, assuming your office would answer about ' + Math.round(k * 100) + '% of calls on its own.' },
+      { label: 'Consultations', value: s.consults, sub: pct(s.consults, s.newInquiries) + ' of leads', without: w.consults, tip: 'About ' + (s.consults - w.consults) + ' fewer consultations. Estimate, assuming your office would answer about ' + Math.round(k * 100) + '% of calls on its own.' },
+      { label: 'Retained clients', value: s.retained, sub: pct(s.retained, s.consults) + ' of consultations', without: w.retained, tip: 'About ' + missed.retained + ' fewer retained clients. Estimate, assuming your office would answer about ' + Math.round(k * 100) + '% of calls on its own.' },
+      { label: 'Revenue', value: S.fmtMoney(s.revenue), sub: s.retained ? S.fmtMoney(s.revenue / s.retained) + ' per client' : '', without: S.fmtMoney(w.revenue), money: true, tip: 'About ' + S.fmtMoney(missed.revenue) + ' in fees you would have missed in ' + rangeLabel + '. Estimate, assuming your office would answer about ' + Math.round(k * 100) + '% of calls on its own.' },
+    ];
     return {
-      title: firm.name, subtitle: 'Every call to ' + S.fmtPhone(firm.rqNumber) + ' is answered live, 24/7.',
+      title: firm.name, subtitle: 'Every call to ' + S.fmtPhone(firm.rqNumber) + ', answered live 24/7',
       actions: `<div class="seg">${[['7', '7 days'], ['30', '30 days'], ['0', 'All time']].map(([v, l]) => `<button data-range="${v}" class="${range === v ? 'active' : ''}">${l}</button>`).join('')}</div>`,
       body: `
       <div class="pipeline">
@@ -60,26 +60,20 @@ export function mount(root, args) {
             <div class="stat-label">${st.label}</div>
             <div class="pipe-value">${st.value}</div>
             <div class="stat-sub">${st.sub}</div>
-            <div class="pipe-without">Without us: ${st.without}</div>
+            <div class="pipe-without"><span class="info" tabindex="0" data-tip="${esc(st.tip)}">Without us: ${st.without}<i aria-hidden="true">i</i></span></div>
           </div>${i < stages.length - 1 ? '<div class="pipe-arrow" aria-hidden="true">&rsaquo;</div>' : ''}`).join('')}
       </div>
-      <div class="loss-banner">
-        <div><div class="small" style="font-weight:600">What you would have missed in ${rangeLabel} without Live Service 24/7</div>
-          <p>About <b>${missed.calls} calls</b>, <b>${missed.retained} retained clients</b> and <b>${S.fmtMoney(missed.revenue)}</b> in fees.</p></div>
-        <div class="big">${S.fmtMoney(missed.revenue)}</div>
-      </div>
       <div class="grid grid-2" style="margin-top:16px">
-        <div class="stat"><div class="stat-label">Answered after office hours</div><div class="stat-value">${afterHours}</div><div class="stat-sub">Calls that would have gone to voicemail</div></div>
-        <div class="stat"><div class="stat-label">Consultations booked by us</div><div class="stat-value">${booked}</div><div class="stat-sub">Booked on the call and added to your <a href="#/firm/calendar">calendar</a></div></div>
-      </div>
-      <p class="small muted" style="margin-top:16px">"Without Live Service 24/7" is an estimate that assumes your office would answer about ${Math.round(k * 100)}% of these calls on its own. Mark leads as Consultation, Retained or Not a fit in <a href="#/firm/calls">Calls</a> to keep your pipeline current.</p>`,
+        <div class="stat"><div class="stat-label"><span class="info" tabindex="0" data-tip="Calls that came in outside your office hours. These would have gone to voicemail.">Answered after office hours<i aria-hidden="true">i</i></span></div><div class="stat-value">${afterHours}</div></div>
+        <div class="stat"><div class="stat-label"><span class="info" tabindex="0" data-tip="Booked by your receptionist during the call. They also show on your Calendar tab.">Consultations booked by us<i aria-hidden="true">i</i></span></div><div class="stat-value">${booked}</div></div>
+      </div>`,
     };
   }
 
   // ---------- Calls ----------
   function calls() {
     return {
-      title: 'Calls', subtitle: 'Every call we answered for you. Press play to hear it, or click a call for details and to update the lead.',
+      title: 'Calls', subtitle: 'Click a call for details. Update the lead to keep your pipeline current.',
       body: `<div class="card">${callFilters(null, { stages: true })}<div id="tbl"></div></div>`,
       after: () => {
         const draw = () => { const t = root.querySelector('#tbl'); if (t) t.innerHTML = callsTable(applyFilters(S.getCalls(firmId), root), { showStage: true }); };
@@ -110,7 +104,7 @@ export function mount(root, args) {
         ${cal[key] ? `<button class="btn sm" data-cal-off="${key}">Disconnect</button>` : `<button class="btn primary sm" data-cal-on="${key}">Connect</button>`}
       </div>`;
     return {
-      title: 'Calendar', subtitle: 'Consultations your receptionist books land here and on your connected calendar.',
+      title: 'Calendar', subtitle: 'Consultations we book for you',
       body: `
       <div class="grid grid-21">
         <div class="card">

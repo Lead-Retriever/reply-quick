@@ -4,7 +4,8 @@
 // Routes use the URL hash (#/admin/overview) so this works on
 // Cloudflare Pages with no server-side routing.
 // ============================================================
-import { currentUser } from './store.js';
+import { currentUser, init, onApiError } from './store.js';
+import { toast } from './ui.js';
 import * as loginView from './views/login.js';
 import * as adminView from './views/admin.js';
 import * as firmView from './views/firm.js';
@@ -43,5 +44,6 @@ function mount(view, args) {
   window.scrollTo(0, 0);
 }
 
+onApiError((msg) => toast(msg));
 window.addEventListener('hashchange', route);
-route();
+init().then(route);

@@ -1,5 +1,5 @@
 // Small UI helpers shared by every dashboard.
-import { logout, currentUser, resetDemo } from './store.js';
+import { logout, currentUser, resetDemo, changePassword, isLive } from './store.js';
 
 export const esc = (s) => String(s == null ? '' : s)
   .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -56,6 +56,7 @@ export function shell({ nav, active, title, subtitle, body, actions = '' }) {
       <div class="side-foot">
         <div><b>${esc(u ? u.name : '')}</b></div>
         <div style="opacity:.7">${esc(u ? u.email : '')}</div>
+        <button class="link-btn" data-action="password">Change password</button>
         <button class="btn ghost sm" data-action="logout">Log out</button>
       </div>
     </aside>
@@ -74,7 +75,26 @@ document.addEventListener('click', (e) => {
   const a = e.target.closest('[data-action]');
   if (!a) return;
   if (a.dataset.action === 'logout') { logout(); location.hash = '#/login'; }
+  if (a.dataset.action === 'password') passwordDialog();
   if (a.dataset.action === 'reset-demo') {
     if (confirm('Reset all demo data back to the starting state?')) { resetDemo(); toast('Demo data reset'); }
   }
 });
+
+export function passwordDialog() {
+  if (!isLive()) { toast('Demo accounts use the password "demo".'); return; }
+  const { el, close } = openPanel(`
+    <div class="card-head"><h2>Change password</h2><button class="btn sm" data-close>Close</button></div>
+    <form class="stack" id="pwForm">
+      <label class="field"><span>Current password</span><input type="password" name="cur" required autocomplete="current-password" /></label>
+      <label class="field"><span>New password (8+ characters)</span><input type="password" name="next" required minlength="8" autocomplete="new-password" /></label>
+      <div class="error hidden" id="pwErr"></div>
+      <button class="btn primary" type="submit">Save</button>
+    </form>`, { center: true });
+  el.querySelector('#pwForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const r = await changePassword(e.target.cur.value, e.target.next.value);
+    if (r.error) { const x = el.querySelector('#pwErr'); x.textContent = r.error; x.classList.remove('hidden'); return; }
+    close(); toast('Password changed');
+  });
+}

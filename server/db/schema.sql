@@ -158,3 +158,44 @@ CREATE TABLE IF NOT EXISTS audit_log (
   firm_id   uuid REFERENCES firms(id) ON DELETE SET NULL,
   at        timestamptz NOT NULL DEFAULT now()
 );
+
+-- ============================================================
+-- v2 additions (safe to re-run): fields the portal uses
+-- ============================================================
+ALTER TABLE firms ADD COLUMN IF NOT EXISTS directory   jsonb NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE firms ADD COLUMN IF NOT EXISTS cheat_sheet jsonb NOT NULL DEFAULT '{}'::jsonb;
+ALTER TABLE firms ADD COLUMN IF NOT EXISTS calendars   jsonb NOT NULL DEFAULT '{}'::jsonb;
+
+ALTER TABLE calls ADD COLUMN IF NOT EXISTS agent_name        text;
+ALTER TABLE calls ADD COLUMN IF NOT EXISTS consult_at        timestamptz;
+ALTER TABLE calls ADD COLUMN IF NOT EXISTS stage             text;
+ALTER TABLE calls ADD COLUMN IF NOT EXISTS revenue           numeric NOT NULL DEFAULT 0;
+ALTER TABLE calls ADD COLUMN IF NOT EXISTS transfer_attempts jsonb NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE calls ADD COLUMN IF NOT EXISTS recording         boolean NOT NULL DEFAULT false;
+ALTER TABLE calls ADD COLUMN IF NOT EXISTS simulated         boolean NOT NULL DEFAULT false;
+ALTER TABLE calls ADD COLUMN IF NOT EXISTS text_consent      boolean NOT NULL DEFAULT false;
+
+-- Receptionist inbox
+CREATE TABLE IF NOT EXISTS conversations (
+  id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  firm_id     uuid NOT NULL REFERENCES firms(id) ON DELETE CASCADE,
+  call_id     uuid REFERENCES calls(id) ON DELETE SET NULL,
+  name        text NOT NULL DEFAULT 'Unknown',
+  phone       text NOT NULL DEFAULT '',
+  email       text NOT NULL DEFAULT '',
+  unread      boolean NOT NULL DEFAULT false,
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  updated_at  timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS messages (
+  id               uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  conversation_id  uuid NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+  channel          text NOT NULL CHECK (channel IN ('sms','email')),
+  dir              text NOT NULL CHECK (dir IN ('in','out')),
+  subject          text,
+  body             text NOT NULL,
+  by_name          text,
+  status           text NOT NULL DEFAULT 'saved',   -- saved (prototype), queued, sent, delivered, failed
+  at               timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS messages_conv ON messages(conversation_id, at);

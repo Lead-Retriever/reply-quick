@@ -30,7 +30,7 @@ export function mount(root) {
           <button class="btn primary lg" style="width:100%" type="submit">Sign in</button>
         </form>
         <div class="demo-accounts">
-          <div class="small muted">Prototype demo accounts (password: demo)</div>
+          <div class="small muted"><span class="info" tabindex="0" data-tip="Sample accounts with made-up data, for showing the portal. Real accounts are created by an admin.">Demo accounts<i aria-hidden="true">i</i></span></div>
           ${DEMO.map(d => `<button class="btn" data-email="${esc(d.email)}"><span>${esc(d.label)}</span><span class="muted small">${esc(d.email)}</span></button>`).join('')}
         </div>
       </div>
@@ -38,11 +38,14 @@ export function mount(root) {
   </div>`;
 
   const form = $('#loginForm', root);
-  form.addEventListener('submit', (e) => {
+  form.addEventListener('submit', async (e) => {
     e.preventDefault();
-    const u = login(form.email.value, form.password.value);
-    if (!u) { $('#err', root).classList.remove('hidden'); return; }
+    const btn = form.querySelector('button[type=submit]'); btn.disabled = true; btn.textContent = 'Signing in...';
+    const res = await login(form.email.value, form.password.value);
+    btn.disabled = false; btn.textContent = 'Sign in';
+    if (res.error) { const err = $('#err', root); err.textContent = res.error; err.classList.remove('hidden'); return; }
     location.hash = '#/';
+    if (location.hash === '#/') window.dispatchEvent(new HashChangeEvent('hashchange'));
   });
   root.querySelectorAll('[data-email]').forEach(b => b.addEventListener('click', () => {
     form.email.value = b.dataset.email; form.password.value = 'demo'; form.requestSubmit();
