@@ -4,6 +4,16 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Live Service 24/7 | A trained team that answers every call, 24/7</title>
+<!-- Link preview (shown when the site is shared in texts, email and social) -->
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://liveservice247.com/">
+<meta property="og:title" content="Live Service 24/7 | A trained team that answers every call, 24/7">
+<meta property="og:description" content="Live Service 24/7 gives law firms and home service businesses a trained team that answers every inbound call, 24/7. Set up for you, no website rebuild.">
+<meta property="og:image" content="https://liveservice247.com/assets/og.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://liveservice247.com/assets/og.jpg">
 <meta name="description" content="Live Service 24/7 gives law firms and home service businesses a trained team that answers every inbound call, 24/7. Set up for you, no website rebuild.">
 <style>
 /* One notch bolder: every weight raised by 100 (light to regular, regular to medium, medium to semibold). */
@@ -325,6 +335,7 @@ input[type=range]:focus-visible { outline: 2px solid var(--ink); outline-offset:
 
 /* ================= Dashboard ================= */
 .dash-media { padding: 48px 24px 0; display: flex; justify-content: center; margin-top: 56px; }
+.dash-shot { display: block; width: 100%; max-width: 1180px; height: auto; border-radius: var(--r-media) var(--r-media) 0 0; box-shadow: 0 -10px 60px rgba(0,0,0,.35); position: relative; z-index: 1; }
 .dash { width: 100%; max-width: 1180px; background: var(--bg); border-radius: var(--r-media) var(--r-media) 0 0; overflow: hidden; display: grid; box-shadow: 0 -10px 60px rgba(0,0,0,.35); }
 .tiles { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; margin-bottom: 14px; }
 .tile { border: 1px solid var(--line); border-radius: var(--r-media); padding: 14px; background: #fff; }
@@ -1003,37 +1014,13 @@ img { filter: grayscale(1); }
   <div class="wrap">
     <div class="cm">
       <h2 class="h2 rv">See all of your stats</h2>
-      <p class="b1 sec">Every call, every caller and every callback, in one dashboard you can open anytime.</p>
+      <p class="b1 sec">Every call, every caller and every consultation, in one dashboard you can open anytime.</p>
       <a class="btn btn-lg btn-line" href="https://app.liveservice247.com">Open Dashboard</a>
     </div>
     <div class="media texture dash-media photo-g rv">
-      <!-- Illustration. Swap for a real dashboard screenshot when ready. -->
-      <div class="dash" role="img" aria-label="Illustration of the Live Service 24/7 client dashboard.">
-        <aside class="app-side">
-          <div class="brand"><span class="mark" aria-hidden="true"></span>Live Service 24/7</div>
-          <a class="on">Overview</a><a>Calls</a><a>Callbacks</a>
-          <small>Your firm</small><a>Greeting</a><a>Transfer list</a><a>Office hours</a>
-        </aside>
-        <div class="app-main">
-          <div class="app-title"><strong>Harper &amp; Cole Law</strong><span class="chip">Last 7 days</span></div>
-          <div class="tiles">
-            <div class="tile"><span>Calls answered</span><strong>148</strong></div>
-            <div class="tile"><span>After hours</span><strong>41</strong></div>
-            <div class="tile"><span>Transferred</span><strong>63</strong></div>
-            <div class="tile"><span>Callbacks due</span><strong>6</strong></div>
-          </div>
-          <div class="panel"><div class="panel-h"><span>Calls by hour</span><span>12 AM to 11 PM</span></div><div class="bars" id="bars"></div><div class="keys"><span><b style="background:var(--ink)"></b>Office hours</span><span><b style="background:#b7b3ab"></b>After hours</span></div></div>
-          <div class="tbl"><table>
-            <thead><tr><th>Caller</th><th>Reason</th><th>Outcome</th><th>Answered by</th></tr></thead>
-            <tbody>
-              <tr><td>Maria Lopez<small>(555) 014-2281</small></td><td>Car accident today, wants a consult</td><td><span class="tag ok">Warm transfer</span></td><td>Dana</td></tr>
-              <tr><td>Kevin Brooks<small>(555) 019-7734</small></td><td>Question about hearing date</td><td><span class="tag">Callback Mon 9 AM</span></td><td>Marcus</td></tr>
-              <tr><td>Alicia Chen<small>(555) 012-4410</small></td><td>Existing client, document drop-off</td><td><span class="tag">Message logged</span></td><td>Dana</td></tr>
-            </tbody></table></div>
-        </div>
-      </div>
+      <img class="dash-shot" src="assets/dashboard.jpg" width="2160" height="960" loading="lazy" alt="The Live Service 24/7 client dashboard: calls answered, new leads, consultations, retained clients and revenue.">
     </div>
-    <p class="cap">Illustration with sample data.</p>
+    <p class="cap">Sample data shown.</p>
   </div>
 </section>
 
@@ -1322,6 +1309,7 @@ document.documentElement.classList.add('js');
 
   /* Dashboard chart (sample data) */
   var d = [3,2,1,1,1,2,4,7,12,15,14,13,10,12,14,13,11,9,8,7,6,5,4,3], bx = document.getElementById('bars'), mx = Math.max.apply(null, d);
+  if (bx) 
   d.forEach(function (n, h) { var i = document.createElement('i'); i.style.height = (n / mx * 100) + '%'; if (h < 8 || h >= 18) i.className = 'after'; bx.appendChild(i); });
 })();
 </script>

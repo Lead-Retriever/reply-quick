@@ -1,5 +1,5 @@
 // Small UI helpers shared by every dashboard.
-import { logout, currentUser, resetDemo, changePassword, isLive } from './store.js';
+import { logout, currentUser, changePassword } from './store.js';
 
 export const esc = (s) => String(s == null ? '' : s)
   .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -76,13 +76,10 @@ document.addEventListener('click', (e) => {
   if (!a) return;
   if (a.dataset.action === 'logout') { logout(); location.hash = '#/login'; }
   if (a.dataset.action === 'password') passwordDialog();
-  if (a.dataset.action === 'reset-demo') {
-    if (confirm('Reset all demo data back to the starting state?')) { resetDemo(); toast('Demo data reset'); }
-  }
+
 });
 
 export function passwordDialog() {
-  if (!isLive()) { toast('Demo accounts use the password "demo".'); return; }
   const { el, close } = openPanel(`
     <div class="card-head"><h2>Change password</h2><button class="btn sm" data-close>Close</button></div>
     <form class="stack" id="pwForm">

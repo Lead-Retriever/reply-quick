@@ -496,3 +496,38 @@ select {
 .link-btn { background: none; border: 0; padding: 0; margin-top: 10px; font: 500 12.5px var(--rq-font-body); color: rgba(250,250,249,.7); cursor: pointer; text-decoration: underline; text-underline-offset: 3px; display: block; }
 .link-btn:hover { color: #fafaf9; }
 .link-btn.light { display: inline; margin: 0; }
+/* Status dropdown in the dark top bar: one arrow, no tiled background */
+.desk-bar select { background-color: rgba(250,250,249,0.08); background-repeat: no-repeat; background-position: right 12px center; background-size: 12px 8px; padding-right: 34px; }
+.desk-bar select option { background: #fff; color: var(--rq-text); }
+
+/* ==========================================================
+   Receptionist: subheader + Outbound
+   ========================================================== */
+.desk-sub { display: flex; align-items: center; gap: 12px; padding: 10px 22px; background: var(--rq-surface); border-bottom: 1px solid var(--rq-border); }
+.desk-sub .spacer { flex: 1; }
+.ob { display: grid; grid-template-columns: 320px minmax(0, 1fr); gap: 18px; height: calc(100vh - 160px); min-height: 520px; }
+.ob > .card + .card { margin-top: 0; }
+.ob-list { display: flex; flex-direction: column; padding: 16px; min-height: 0; }
+.ob-detail { overflow-y: auto; min-height: 0; }
+.lead-head { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.lead-head h2 { font-size: 24px; font-weight: 400; margin-bottom: 2px; }
+.lead-contact { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 8px; font-size: 14px; }
+.lead-contact a { color: var(--rq-text); text-underline-offset: 3px; }
+.lead-status { min-width: 200px; }
+.lead-facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.lead-facts > div { background: var(--rq-surface-2); border-radius: 6px; padding: 10px 12px; min-width: 0; }
+.lead-facts > div.due { background: var(--rq-danger-soft); }
+.lead-facts input[type=datetime-local] { margin-top: 4px; padding: 6px 8px; font-size: 13px; background: var(--rq-surface); }
+.link { background: none; border: 0; padding: 4px 0 0; font: 500 12px var(--rq-font-body); color: var(--rq-text-muted); cursor: pointer; text-decoration: underline; }
+.ob-form { background: var(--rq-surface-2); border: 1px solid var(--rq-border); border-radius: 8px; padding: 14px; margin-bottom: 16px; }
+.timeline { border-left: 1px solid var(--rq-border); margin-left: 6px; }
+.tl-row { position: relative; padding: 0 0 16px 18px; }
+.tl-dot { position: absolute; left: -5px; top: 5px; width: 9px; height: 9px; border-radius: 50%; background: var(--rq-chart-soft); border: 2px solid var(--rq-surface); }
+.tl-call .tl-dot { background: var(--rq-text); }
+.tl-appointment .tl-dot { background: var(--rq-live); }
+.tl-callback .tl-dot { background: var(--rq-warning); }
+.tl-text { margin-top: 3px; color: var(--rq-text-2); font-size: 13.5px; }
+.drop { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; border: 1.5px dashed var(--rq-border); border-radius: 8px; padding: 48px 20px; cursor: pointer; text-align: center; }
+.drop:hover, .drop.over { border-color: var(--rq-text); background: var(--rq-surface-2); }
+.map-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 14px; }
+@media (max-width: 1000px) { .ob { grid-template-columns: 1fr; height: auto; } .lead-facts, .map-grid { grid-template-columns: 1fr 1fr; } }

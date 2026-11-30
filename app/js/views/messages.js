@@ -76,7 +76,7 @@ export function createInbox(agent, rerender) {
     return `
       <div class="thread-head">
         <div><h3>${esc(c.name)}</h3><div class="small muted">${esc(firm.name)} · ${c.phone ? esc(S.fmtPhone(c.phone)) : 'no phone'} · ${c.email ? esc(c.email) : 'no email'}</div></div>
-        <div class="btn-row">${c.callId ? '<span class="tag">From a call</span>' : ''}<button class="btn sm" data-in-do="edit">Edit contact</button><button class="btn sm" data-in-do="reply" title="Prototype only: adds a fake reply from the caller">Demo: simulate reply</button></div>
+        <div class="btn-row">${c.callId ? '<span class="tag">From a call</span>' : ''}<button class="btn sm" data-in-do="edit">Edit contact</button></div>
       </div>
       <div class="thread-body" id="threadBody">
         ${c.messages.length ? c.messages.map(m => `

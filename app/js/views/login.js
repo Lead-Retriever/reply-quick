@@ -2,11 +2,6 @@
 import { login } from '../store.js';
 import { $, esc } from '../ui.js';
 
-const DEMO = [
-  { label: 'Admin', email: 'admin@liveservice247.demo' },
-  { label: 'Law firm owner', email: 'owner@morganlaw.demo' },
-  { label: 'Receptionist', email: 'sarah@liveservice247.demo' },
-];
 
 export function mount(root) {
   root.innerHTML = `
@@ -29,10 +24,6 @@ export function mount(root) {
           <div id="err" class="error hidden">That email and password don't match an account.</div>
           <button class="btn primary lg" style="width:100%" type="submit">Sign in</button>
         </form>
-        <div class="demo-accounts">
-          <div class="small muted"><span class="info" tabindex="0" data-tip="Sample accounts with made-up data, for showing the portal. Real accounts are created by an admin.">Demo accounts<i aria-hidden="true">i</i></span></div>
-          ${DEMO.map(d => `<button class="btn" data-email="${esc(d.email)}"><span>${esc(d.label)}</span><span class="muted small">${esc(d.email)}</span></button>`).join('')}
-        </div>
       </div>
     </div>
   </div>`;
@@ -47,7 +38,4 @@ export function mount(root) {
     location.hash = '#/';
     if (location.hash === '#/') window.dispatchEvent(new HashChangeEvent('hashchange'));
   });
-  root.querySelectorAll('[data-email]').forEach(b => b.addEventListener('click', () => {
-    form.email.value = b.dataset.email; form.password.value = 'demo'; form.requestSubmit();
-  }));
 }

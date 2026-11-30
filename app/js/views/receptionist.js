@@ -1,6 +1,6 @@
 // ============================================================
 // Receptionist workspace (PROTOTYPE)
-// Calls are simulated with the "Simulate incoming call" button.
+// Real calls ring here once Twilio is connected (ring() below).
 // In Phase 3 the ring comes from Twilio (Voice JS SDK + TaskRouter)
 // and the same screen handles a real call.
 // ============================================================
@@ -8,6 +8,7 @@ import * as S from '../store.js';
 import { esc, toast, STATUS_LABEL, outcomePill } from '../ui.js';
 import { cheatSheetHtml } from './components.js';
 import { createInbox } from './messages.js';
+import { createOutbound } from './outbound.js';
 
 const CALLERS = ['James Carter', 'Ana Morales', 'Unknown caller', 'Keisha Brown', 'Unknown caller', 'Luis Ortega', 'Megan Walsh'];
 const DISPOSITIONS = ['Consultation booked', 'Intake complete', 'Transferred', 'Message taken', 'Wrong number / spam'];
@@ -24,12 +25,14 @@ export function mount(root) {
     incoming: null,       // { firmId, phone, ringStart }
     call: null,           // active call details
     contextTab: 'cheat',
-    mode: 'calls',        // calls | messages
+    dir: 'inbound',       // inbound | outbound (top bar toggle)
+    mode: 'calls',        // inbound sub-tab: calls | messages
     openFirm: null,       // expanded firm in the assigned firms accordion
     auto: false,
   };
   let autoTimer = null;
   const inbox = createInbox(agent, () => render());
+  const outbound = createOutbound(agent, () => render());
 
   const firmsFor = () => agent.firmIds.map(S.getFirm).filter(Boolean);
   const activeFirm = () => desk.call ? S.getFirm(desk.call.firmId) : desk.incoming ? S.getFirm(desk.incoming.firmId) : null;
@@ -63,7 +66,7 @@ export function mount(root) {
 
   function ring(c) {
     c.ringStart = Date.now();
-    desk.incoming = c; desk.phase = 'ringing'; desk.contextTab = 'cheat'; desk.mode = 'calls';
+    desk.incoming = c; desk.phase = 'ringing'; desk.contextTab = 'cheat'; desk.dir = 'inbound'; desk.mode = 'calls';
     S.setAgentStatus(agent.id, 'ringing');
     render();
   }
@@ -147,7 +150,7 @@ export function mount(root) {
     return `
     <div class="desk-bar">
       <div class="brand"><span class="mark" aria-hidden="true"></span>Live Service 24/7</div>
-      <div class="seg dark"><button data-do="mode" data-mode="calls" class="${desk.mode === 'calls' ? 'active' : ''}">Calls</button><button data-do="mode" data-mode="messages" class="${desk.mode === 'messages' ? 'active' : ''}">Messages${inbox.unreadCount() ? ' <span class="count">' + inbox.unreadCount() + '</span>' : ''}</button></div>
+      <div class="seg dark"><button data-do="dir" data-dir="inbound" class="${desk.dir === 'inbound' ? 'active' : ''}">Inbound</button><button data-do="dir" data-dir="outbound" class="${desk.dir === 'outbound' ? 'active' : ''}">Outbound${outbound.dueCount() ? ' <span class="count">' + outbound.dueCount() + '</span>' : ''}</button></div>
       <div><span class="status-dot st-${agent.status}"></span>
         <select id="statusSel" ${locked ? 'disabled' : ''} aria-label="Your status">
           ${['available', 'break', 'offline'].map(s => `<option value="${s}" ${agent.status === s ? 'selected' : ''}>${STATUS_LABEL[s]}</option>`).join('')}
@@ -161,8 +164,6 @@ export function mount(root) {
         <div>On shift<b>${agent.shiftStart ? S.fmtShift((Date.now() - agent.shiftStart) / 1000) : 'Off'}</b></div>
       </div>
       <div class="spacer"></div>
-      <button class="btn ghost sm" data-do="simulate" title="Prototype only: rings a fake call. In the live version real calls ring here on their own.">Demo: simulate a call</button>
-      <label class="check small" style="color:#fff" title="Prototype only: rings a fake call every 15 to 30 seconds so you can watch the flow without clicking."><input type="checkbox" id="autoSim" ${desk.auto ? 'checked' : ''}/> Demo: auto calls</label>
       <span class="small" style="opacity:.8">${esc(agent.name)}</span>
       <button class="link-btn light" data-action="password">Password</button>
       <button class="btn ghost sm" data-action="logout">Log out</button>
@@ -310,13 +311,21 @@ export function mount(root) {
   }
 
   function render() {
-    const focused = document.activeElement && document.activeElement.dataset ? (document.activeElement.dataset.f || document.activeElement.dataset.w || document.activeElement.dataset.in) : null;
-    const body = desk.mode === 'messages'
-      ? `<div class="desk-body single">${inbox.html()}</div>`
-      : `<div class="desk-body"><div class="stack">${mainPanel()}</div><div class="stack">${contextPanel()}</div></div>`;
-    root.innerHTML = `<div class="desk">${topBar()}${body}</div>`;
-    if (desk.mode === 'messages') inbox.afterRender(root);
-    if (focused) { const el = root.querySelector(`[data-f="${focused}"],[data-w="${focused}"],[data-in="${focused}"]`); if (el) { el.focus(); if (el.setSelectionRange && el.value) try { el.setSelectionRange(el.value.length, el.value.length); } catch (e) { /* ignore */ } } }
+    const ae = document.activeElement; const focused = ae && ae.dataset ? (ae.dataset.f || ae.dataset.w || ae.dataset.in || ae.dataset.obi) : null;
+    let sub, body;
+    if (desk.dir === 'outbound') {
+      sub = outbound.subbar();
+      body = `<div class="desk-body single">${outbound.html()}</div>`;
+    } else {
+      sub = `<div class="seg"><button data-do="mode" data-mode="calls" class="${desk.mode === 'calls' ? 'active' : ''}">Calls</button><button data-do="mode" data-mode="messages" class="${desk.mode === 'messages' ? 'active' : ''}">Messages${inbox.unreadCount() ? ' <span class="count">' + inbox.unreadCount() + '</span>' : ''}</button></div>`;
+      body = desk.mode === 'messages'
+        ? `<div class="desk-body single">${inbox.html()}</div>`
+        : `<div class="desk-body"><div class="stack">${mainPanel()}</div><div class="stack">${contextPanel()}</div></div>`;
+    }
+    root.innerHTML = `<div class="desk">${topBar()}<div class="desk-sub">${sub}</div>${body}</div>`;
+    if (desk.dir === 'outbound') outbound.afterRender(root);
+    else if (desk.mode === 'messages') inbox.afterRender(root);
+    if (focused) { const el = root.querySelector(`[data-f="${focused}"],[data-w="${focused}"],[data-in="${focused}"],[data-obi="${focused}"]`); if (el) { el.focus(); if (el.setSelectionRange && el.value) try { el.setSelectionRange(el.value.length, el.value.length); } catch (e) { /* ignore */ } } }
     tick();
   }
 
@@ -326,13 +335,15 @@ export function mount(root) {
 
   // ---------- Events (delegated, bound once) ----------
   function onClick(e) {
-    if (desk.mode === 'messages' && inbox.onClick(e, root)) return;
+    if (desk.dir === 'outbound' && outbound.onClick(e, root)) return;
+    if (desk.dir === 'inbound' && desk.mode === 'messages' && inbox.onClick(e, root)) return;
     const b = e.target.closest('[data-do]'); if (!b) return;
     const d = b.dataset.do;
     if (d === 'simulate') simulateIncoming();
     if (d === 'mode') { desk.mode = b.dataset.mode; render(); }
+    if (d === 'dir') { desk.dir = b.dataset.dir; render(); }
     if (d === 'acc') { desk.openFirm = desk.openFirm === b.dataset.firm ? null : b.dataset.firm; render(); }
-    if (d === 'msg-call') { const c = S.getCalls().find(x => x.id === b.dataset.call); if (c) { inbox.fromCall(c); desk.mode = 'messages'; render(); } }
+    if (d === 'msg-call') { const c = S.getCalls().find(x => x.id === b.dataset.call); if (c) { inbox.fromCall(c); desk.dir = 'inbound'; desk.mode = 'messages'; render(); } }
     if (d === 'answer') answer();
     if (d === 'mute') { desk.call.muted = !desk.call.muted; render(); }
     if (d === 'hold') { desk.call.held = !desk.call.held; render(); }
@@ -346,13 +357,15 @@ export function mount(root) {
     if (d === 'take-msg') { desk.call.transfer = null; desk.call.wrap.outcome = 'Message taken'; render(); const n = root.querySelector('[data-f="notes"]'); if (n) n.focus(); }
   }
   function onInput(e) {
-    if (desk.mode === 'messages' && inbox.onInput(e, root)) return;
+    if (desk.dir === 'outbound' && outbound.onInput(e, root)) return;
+    if (desk.dir === 'inbound' && desk.mode === 'messages' && inbox.onInput(e, root)) return;
     const el = e.target;
     if (el.dataset.f && desk.call) desk.call.form[el.dataset.f] = el.type === 'checkbox' ? el.checked : el.value;
     if (el.dataset.w && desk.call) desk.call.wrap[el.dataset.w] = el.type === 'checkbox' ? el.checked : el.value;
   }
   function onChange(e) {
-    if (desk.mode === 'messages' && inbox.onChange(e, root)) return;
+    if (desk.dir === 'outbound' && outbound.onChange(e, root)) return;
+    if (desk.dir === 'inbound' && desk.mode === 'messages' && inbox.onChange(e, root)) return;
     const el = e.target;
     if (el.id === 'statusSel') { S.setAgentStatus(agent.id, el.value); nextFromQueue(); render(); }
     if (el.id === 'autoSim') { desk.auto = el.checked; scheduleAuto(); }
@@ -369,12 +382,13 @@ export function mount(root) {
   root.addEventListener('input', onInput);
   root.addEventListener('change', onChange);
   const clock = setInterval(tick, 1000);
+  const reminders = setInterval(() => { const before = outbound.dueCount(); outbound.checkReminders(); if (outbound.dueCount() !== before) render(); }, 30000);
 
   if (agent.status === 'ringing' || agent.status === 'on_call' || agent.status === 'after_call') S.setAgentStatus(agent.id, 'available');
   render();
 
   return () => {
-    clearInterval(clock); clearTimeout(autoTimer);
+    clearInterval(clock); clearInterval(reminders); clearTimeout(autoTimer);
     root.removeEventListener('click', onClick); root.removeEventListener('input', onInput); root.removeEventListener('change', onChange);
   };
 }

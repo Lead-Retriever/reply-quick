@@ -11,6 +11,7 @@ const NAV = [
   { label: 'Operations' },
   { href: '#/admin/overview', text: 'Overview' },
   { href: '#/admin/insights', text: 'Insights' },
+  { href: '#/admin/outbound', text: 'Outbound' },
   { href: '#/admin/agents', text: 'Receptionists' },
   { href: '#/admin/firms', text: 'Law firms' },
   { label: 'Setup' },
@@ -28,7 +29,7 @@ export function mount(root, args) {
   let draftId = sub; // becomes the real draft id once "new" is created
 
   function render() {
-    const pages = { overview, insights, calls, agents, firms, firmEdit, onboarding, accounts, activity };
+    const pages = { overview, insights, outbound, calls, agents, firms, firmEdit, onboarding, accounts, activity };
     const view = page === 'agents' && sub === 'calls' ? 'calls' : page === 'firms' && sub ? 'firmEdit' : page;
     const p = (pages[view] || overview)();
     root.innerHTML = shell({ nav: NAV, active: '#/admin/' + (page === 'calls' ? 'agents' : page), title: p.title, subtitle: p.subtitle, body: p.body, actions: p.actions || '' });
@@ -45,7 +46,6 @@ export function mount(root, args) {
     const firms = S.getFirms();
     return {
       title: 'Overview', subtitle: 'Live view across every firm and receptionist.',
-      actions: S.isLive() ? '' : '<button class="btn sm" data-action="reset-demo">Reset demo data</button>',
       body: `
       <div class="grid grid-4">
         <div class="stat"><div class="stat-label">Receptionists online</div><div class="stat-value">${online.length} / ${agents.length}</div><div class="stat-sub">${agents.filter(a => a.status === 'available').length} available right now</div></div>
@@ -181,6 +181,76 @@ export function mount(root, args) {
           }
           toast('Saved. Receptionists see the changes on their next call.'); render();
         });
+      },
+    };
+  }
+
+  // ---------- Outbound (receptionists doing business development) ----------
+  let obRange = '7', obAgent = '';
+  function outbound() {
+    const days = Number(obRange), since = days ? Date.now() - days * 86400000 : 0;
+    const leads = S.getLeads();
+    const acts = [];
+    leads.forEach(l => (l.activities || []).forEach(a => acts.push({ ...a, lead: l })));
+    const inRange = acts.filter(a => a.at >= since && (!obAgent || a.agentId === obAgent));
+    const calls = inRange.filter(a => a.type === 'call');
+    const TALK = ['talked', 'appointment', 'not_interested'];
+    const convos = calls.filter(a => TALK.includes(a.outcome));
+    const appts = calls.filter(a => a.outcome === 'appointment');
+    const newLeads = leads.filter(l => l.createdAt >= since && (!obAgent || l.ownerId === obAgent));
+    const pct = (a, b) => b ? Math.round((a / b) * 100) + '%' : '0%';
+    const now = Date.now();
+    const overdue = leads.filter(l => l.callbackAt && l.callbackAt < now && (!obAgent || l.ownerId === obAgent));
+    const upcoming = leads.filter(l => l.appointmentAt && l.appointmentAt >= now && (!obAgent || l.ownerId === obAgent)).sort((a, b) => a.appointmentAt - b.appointmentAt).slice(0, 8);
+    const agents = S.getAgents();
+    const rows = agents.map(a => {
+      const c = calls.filter(x => x.agentId === a.id);
+      return { a, dials: c.length, convos: c.filter(x => TALK.includes(x.outcome)).length, appts: c.filter(x => x.outcome === 'appointment').length,
+        owned: leads.filter(l => l.ownerId === a.id).length, overdue: leads.filter(l => l.ownerId === a.id && l.callbackAt && l.callbackAt < now).length };
+    }).sort((x, y) => y.dials - x.dials);
+    const byHour = Array(24).fill(0); calls.forEach(c => { byHour[new Date(c.at).getHours()]++; });
+    const peak = byHour.indexOf(Math.max(...byHour));
+    const hl = (h) => (h % 12 || 12) + (h < 12 ? 'a' : 'p');
+    const mx = Math.max(1, ...byHour);
+    const status = S.LEAD_STATUSES.map(([k, v]) => [v, leads.filter(l => l.status === k && (!obAgent || l.ownerId === obAgent)).length]);
+    const smx = Math.max(1, ...status.map(x => x[1]));
+    const outcomeMix = S.CALL_OUTCOMES.map(([k, v]) => [v, calls.filter(c => c.outcome === k).length]);
+    const omx = Math.max(1, ...outcomeMix.map(x => x[1]));
+    const hb = (rowsArr, m) => rowsArr.map(([l, v]) => `<div class="hbar"><div class="small">${esc(l)}</div><div class="hbar-track"><div class="hbar-fill" style="width:${(v / m) * 100}%"></div></div><div class="small num" style="text-align:right">${v}</div></div>`).join('');
+    return {
+      title: 'Outbound', subtitle: 'Business development by the receptionist team',
+      actions: `<select id="obAgent" style="width:auto"><option value="">All receptionists</option>${agents.map(a => `<option value="${a.id}" ${obAgent === a.id ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select>
+        <div class="seg">${[['1', 'Today'], ['7', '7 days'], ['30', '30 days'], ['0', 'All time']].map(([v, l]) => `<button data-obrange="${v}" class="${obRange === v ? 'active' : ''}">${l}</button>`).join('')}</div>`,
+      body: `
+      <div class="grid grid-4">
+        <div class="stat"><div class="stat-label">Dials</div><div class="stat-value">${calls.length}</div></div>
+        <div class="stat"><div class="stat-label"><span class="info" tabindex="0" data-tip="Calls where they reached a person: talked, appointment set or not interested.">Conversations<i aria-hidden="true">i</i></span></div><div class="stat-value">${convos.length}</div><div class="stat-sub">${pct(convos.length, calls.length)} of dials</div></div>
+        <div class="stat"><div class="stat-label">Appointments set</div><div class="stat-value">${appts.length}</div><div class="stat-sub">${pct(appts.length, convos.length)} of conversations</div></div>
+        <div class="stat"><div class="stat-label">New leads</div><div class="stat-value">${newLeads.length}</div><div class="stat-sub">${leads.length} total</div></div>
+      </div>
+      <div class="card" style="margin-top:16px"><div class="card-head"><h3>Receptionists</h3></div>
+        ${rows.length ? `<div class="table-wrap"><table><thead><tr><th>Receptionist</th><th>Dials</th><th>Conversations</th><th>Appointments</th><th>Leads owned</th><th>Overdue callbacks</th></tr></thead><tbody>
+        ${rows.map(r => `<tr><td><b>${esc(r.a.name)}</b></td><td class="num">${r.dials}</td><td class="num">${r.convos}</td><td class="num">${r.appts}</td><td class="num">${r.owned}</td><td class="num" style="${r.overdue ? 'color:var(--rq-danger);font-weight:600' : ''}">${r.overdue}</td></tr>`).join('')}
+        </tbody></table></div>` : '<div class="empty">No receptionists yet.</div>'}
+      </div>
+      <div class="grid grid-2" style="margin-top:16px">
+        <div class="card"><div class="card-head"><h3>Pipeline</h3></div>${hb(status, smx)}</div>
+        <div class="card"><div class="card-head"><h3>Call outcomes</h3></div>${calls.length ? hb(outcomeMix, omx) : '<div class="empty">No calls in this range.</div>'}</div>
+      </div>
+      <div class="card" style="margin-top:16px"><div class="card-head"><h3>Dials by hour</h3>${calls.length ? `<span class="small muted">Busiest: ${hl(peak)}</span>` : ''}</div>
+        <div class="bars">${byHour.map((v, h) => `<div class="bar-col" title="${hl(h)}: ${v}"><div class="bar-val">${v || ''}</div><div class="bar ${h === peak && v ? 'peak' : ''}" style="height:${(v / mx) * 100}%"></div><div class="bar-lbl">${h % 3 === 0 ? hl(h) : ''}</div></div>`).join('')}</div>
+      </div>
+      <div class="grid grid-2" style="margin-top:16px">
+        <div class="card"><div class="card-head"><h3>Upcoming appointments</h3></div>
+          ${upcoming.length ? upcoming.map(l => `<div class="list-item"><div><b>${esc(l.company || l.contactName)}</b><div class="small muted">${esc(l.contactName)}${l.phone ? ' · ' + esc(S.fmtPhone(l.phone)) : ''} · ${esc(l.ownerName)}</div></div><div class="small num" style="text-align:right;white-space:nowrap">${esc(S.fmtDay(l.appointmentAt))}<br>${esc(S.fmtTime(l.appointmentAt))}</div></div>`).join('') : '<div class="empty">None scheduled.</div>'}
+        </div>
+        <div class="card"><div class="card-head"><h3>Overdue callbacks</h3></div>
+          ${overdue.length ? overdue.sort((a, b) => a.callbackAt - b.callbackAt).slice(0, 10).map(l => `<div class="list-item"><div><b>${esc(l.company || l.contactName)}</b><div class="small muted">${esc(l.ownerName)}</div></div><div class="small num" style="color:var(--rq-danger);white-space:nowrap">${esc(S.fmtDay(l.callbackAt))} ${esc(S.fmtTime(l.callbackAt))}</div></div>`).join('') : '<div class="empty">Nothing overdue.</div>'}
+        </div>
+      </div>`,
+      after: () => {
+        root.querySelectorAll('[data-obrange]').forEach(b => b.addEventListener('click', () => { obRange = b.dataset.obrange; render(); }));
+        root.querySelector('#obAgent').addEventListener('change', (e) => { obAgent = e.target.value; render(); });
       },
     };
   }
@@ -419,7 +489,7 @@ export function mount(root, args) {
     const rm = e.target.closest('[data-remove-row]'); if (rm) rm.closest('.repeat-row').remove();
   }
   root.addEventListener('click', onClick);
-  const live = ['overview', 'insights', (sub === 'calls' ? '' : 'agents'), (sub ? '' : 'firms'), 'accounts', 'activity'].includes(page) || (page === 'onboarding' && !sub);
+  const live = ['overview', 'insights', 'outbound', (sub === 'calls' ? '' : 'agents'), (sub ? '' : 'firms'), 'accounts', 'activity'].includes(page) || (page === 'onboarding' && !sub);
   const unsub = S.subscribe(() => { if (live) render(); });
   const clock = setInterval(() => { if (page === 'overview' || (page === 'agents' && sub !== 'calls')) render(); }, 15000);
   render();

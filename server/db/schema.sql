@@ -199,3 +199,43 @@ CREATE TABLE IF NOT EXISTS messages (
   at               timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS messages_conv ON messages(conversation_id, at);
+
+-- ============================================================
+-- v3: Outbound (receptionists doing business development for Live Service 24/7)
+-- ============================================================
+CREATE TABLE IF NOT EXISTS leads (
+  id               uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  company          text NOT NULL DEFAULT '',
+  contact_name     text NOT NULL DEFAULT '',
+  title            text NOT NULL DEFAULT '',
+  phone            text NOT NULL DEFAULT '',
+  email            text NOT NULL DEFAULT '',
+  website          text NOT NULL DEFAULT '',
+  industry         text NOT NULL DEFAULT '',
+  city             text NOT NULL DEFAULT '',
+  state            text NOT NULL DEFAULT '',
+  status           text NOT NULL DEFAULT 'new' CHECK (status IN ('new','contacted','interested','appointment','not_interested','won')),
+  owner_agent_id   uuid REFERENCES agents(id) ON DELETE SET NULL,
+  owner_name       text NOT NULL DEFAULT '',
+  source           text NOT NULL DEFAULT 'manual',
+  callback_at      timestamptz,
+  appointment_at   timestamptz,
+  created_by       uuid REFERENCES users(id) ON DELETE SET NULL,
+  created_at       timestamptz NOT NULL DEFAULT now(),
+  updated_at       timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS leads_callback ON leads(callback_at) WHERE callback_at IS NOT NULL;
+CREATE INDEX IF NOT EXISTS leads_phone ON leads(phone);
+
+CREATE TABLE IF NOT EXISTS lead_activities (
+  id        uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  lead_id   uuid NOT NULL REFERENCES leads(id) ON DELETE CASCADE,
+  type      text NOT NULL,            -- created, import, call, note, status, appointment, callback
+  outcome   text,                     -- for calls: no_answer, voicemail, talked, appointment, not_interested, wrong_number
+  text      text NOT NULL DEFAULT '',
+  by_name   text NOT NULL DEFAULT '',
+  agent_id  uuid REFERENCES agents(id) ON DELETE SET NULL,
+  at        timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS lead_activities_lead ON lead_activities(lead_id, at);
+CREATE INDEX IF NOT EXISTS lead_activities_at ON lead_activities(at);

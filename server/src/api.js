@@ -60,6 +60,17 @@ export function createApi(db, auth) {
     };
   }
 
+  function leadOut(l, acts) {
+    return {
+      id: l.id, company: l.company, contactName: l.contact_name, title: l.title, phone: l.phone, email: l.email,
+      website: l.website, industry: l.industry, city: l.city, state: l.state, status: l.status,
+      ownerId: l.owner_agent_id, ownerName: l.owner_name, source: l.source,
+      callbackAt: ms(l.callback_at), appointmentAt: ms(l.appointment_at), createdAt: ms(l.created_at), updatedAt: ms(l.updated_at),
+      activities: acts,
+    };
+  }
+  function actOut(a) { return { id: a.id, type: a.type, outcome: a.outcome || undefined, text: a.text, by: a.by_name, agentId: a.agent_id, at: ms(a.at) }; }
+
   // ---------- Everything the signed-in account needs, in one call ----------
   r.get('/bootstrap', auth(), async (req, res) => {
     const u = req.user;
@@ -71,7 +82,7 @@ export function createApi(db, auth) {
     const numbers = (await db.query('select * from phone_numbers where firm_id = any($1::uuid[])', [fids])).rows;
     const calls = (await db.query('select * from calls where firm_id = any($1::uuid[]) order by started_at desc limit 2000', [fids])).rows;
 
-    let agents = [], users = [], audits = [], drafts = [], conversations = [];
+    let agents = [], users = [], audits = [], drafts = [], conversations = [], leads = [];
     if (u.role !== 'firm') {
       const agentRows = (await db.query(
         `select a.*, us.name, us.email, coalesce(array_agg(af.firm_id) filter (where af.firm_id is not null), '{}') as firm_ids
@@ -87,6 +98,13 @@ export function createApi(db, auth) {
         messages: msgs.filter(m => m.conversation_id === c.id).map(m => ({ id: m.id, channel: m.channel, dir: m.dir, subject: m.subject || undefined, body: m.body, by: m.by_name || undefined, at: ms(m.at), status: m.status })),
       }));
     }
+    if (u.role !== 'firm') {
+      const lr = (await db.query('select * from leads order by updated_at desc limit 5000')).rows;
+      const ar = lr.length ? (await db.query('select * from lead_activities where lead_id = any($1::uuid[]) order by at', [lr.map(l => l.id)])).rows : [];
+      const byLead = new Map();
+      ar.forEach(a => { if (!byLead.has(a.lead_id)) byLead.set(a.lead_id, []); byLead.get(a.lead_id).push(actOut(a)); });
+      leads = lr.map(l => leadOut(l, byLead.get(l.id) || []));
+    }
     if (u.role === 'admin') {
       users = (await db.query(
         `select us.id, us.email, us.name, us.role, us.firm_id, a.id as agent_id from users us left join agents a on a.user_id = us.id where us.active order by us.created_at`)).rows
@@ -98,7 +116,7 @@ export function createApi(db, auth) {
     }
     res.json({
       firms: firms.map(f => firmOut(f, numbers)), calls: calls.map(callOut), agents, users,
-      audit: audits, onboardingDrafts: drafts, conversations, tasks: [],
+      audit: audits, onboardingDrafts: drafts, conversations, leads, tasks: [],
     });
   });
 
@@ -290,6 +308,81 @@ export function createApi(db, auth) {
     await db.query('insert into messages (id, conversation_id, channel, dir, subject, body, by_name) values (coalesce($1::uuid, gen_random_uuid()),$2,$3,$4,$5,$6,$7)',
       [isUuid(m.id) ? m.id : null, req.params.id, m.channel, m.dir, m.subject ? clean(m.subject, 300) : null, clean(m.body, 5000), m.by ? clean(m.by, 200) : null]);
     await db.query('update conversations set updated_at = now(), unread = case when $2 = \'in\' then true else unread end where id = $1', [req.params.id, m.dir]);
+    res.json({ ok: true });
+  });
+
+  // ---------- Outbound leads (admin + receptionists) ----------
+  const LEAD_FIELDS = { company: 'company', contactName: 'contact_name', title: 'title', phone: 'phone', email: 'email', website: 'website', industry: 'industry', city: 'city', state: 'state', status: 'status', ownerId: 'owner_agent_id', ownerName: 'owner_name', callbackAt: 'callback_at', appointmentAt: 'appointment_at' };
+  const LEAD_STATUSES = ['new', 'contacted', 'interested', 'appointment', 'not_interested', 'won'];
+  const TIME_COLS = new Set(['callback_at', 'appointment_at']);
+  function leadVal(col, v) {
+    if (TIME_COLS.has(col)) return v ? new Date(Number(v)) : null;
+    if (col === 'owner_agent_id') return isUuid(v) ? v : null;
+    if (col === 'status') return LEAD_STATUSES.includes(v) ? v : 'new';
+    return clean(v, 500);
+  }
+  async function insertLead(client, l, user, agentId, source) {
+    const cols = ['id', 'source', 'created_by'], vals = [isUuid(l.id) ? l.id : null, source, user.sub];
+    for (const [k, col] of Object.entries(LEAD_FIELDS)) { if (k in l) { cols.push(col); vals.push(leadVal(col, l[k])); } }
+    if (!('ownerId' in l)) { cols.push('owner_agent_id'); vals.push(agentId); }
+    const ph = cols.map((c, i) => c === 'id' ? `coalesce($${i + 1}::uuid, gen_random_uuid())` : `$${i + 1}`);
+    const { rows } = await client.query(`insert into leads (${cols.join(',')}) values (${ph.join(',')}) on conflict (id) do nothing returning id`, vals);
+    return rows[0] ? rows[0].id : null;
+  }
+  async function insertActivity(client, leadId, a, byName, agentId) {
+    await client.query('insert into lead_activities (id, lead_id, type, outcome, text, by_name, agent_id, at) values (coalesce($1::uuid, gen_random_uuid()),$2,$3,$4,$5,$6,$7, coalesce(to_timestamp($8/1000.0), now()))',
+      [isUuid(a.id) ? a.id : null, leadId, clean(a.type, 30) || 'note', a.outcome ? clean(a.outcome, 30) : null, clean(a.text, 5000), clean(byName, 200), agentId, a.at ? Number(a.at) : null]);
+  }
+  async function nameOf(user) { const { rows } = await db.query('select name from users where id = $1', [user.sub]); return rows[0] ? rows[0].name : ''; }
+
+  r.post('/leads', auth('admin', 'receptionist'), async (req, res) => {
+    const l = req.body || {};
+    const agentId = await myAgentId(req.user), by = await nameOf(req.user);
+    const id = await insertLead(db, l, req.user, agentId, 'manual');
+    if (id) for (const a of (l.activities || [])) await insertActivity(db, id, a, a.by || by, agentId);
+    res.json({ ok: true, id });
+  });
+
+  r.post('/leads/import', auth('admin', 'receptionist'), async (req, res) => {
+    const list = Array.isArray((req.body || {}).leads) ? req.body.leads.slice(0, 5000) : [];
+    const agentId = await myAgentId(req.user), by = await nameOf(req.user);
+    const client = await db.connect();
+    let added = 0;
+    try {
+      await client.query('begin');
+      for (const l of list) {
+        const id = await insertLead(client, l, req.user, agentId, 'csv');
+        if (id) { added++; await insertActivity(client, id, { type: 'import', text: 'Imported from CSV' }, by, agentId); }
+      }
+      await client.query('commit');
+    } catch (e) { await client.query('rollback'); return res.status(400).json({ error: 'Import failed. Check the file and try again.' }); }
+    finally { client.release(); }
+    audit(req.user.sub, 'Leads imported', added + ' leads');
+    res.json({ ok: true, added });
+  });
+
+  r.patch('/leads/:id', auth('admin', 'receptionist'), async (req, res) => {
+    const sets = [], vals = [];
+    for (const [k, col] of Object.entries(LEAD_FIELDS)) {
+      if (req.body && k in req.body) { vals.push(leadVal(col, req.body[k])); sets.push(`${col} = $${vals.length}`); }
+    }
+    if (!sets.length) return res.json({ ok: true });
+    vals.push(req.params.id);
+    await db.query(`update leads set ${sets.join(', ')}, updated_at = now() where id = $${vals.length}`, vals);
+    res.json({ ok: true });
+  });
+
+  r.post('/leads/:id/activities', auth('admin', 'receptionist'), async (req, res) => {
+    const { rows } = await db.query('select id from leads where id = $1', [req.params.id]);
+    if (!rows[0]) return res.status(404).json({ error: 'Lead not found' });
+    const agentId = await myAgentId(req.user), by = await nameOf(req.user);
+    await insertActivity(db, req.params.id, req.body || {}, by, agentId);
+    await db.query('update leads set updated_at = now() where id = $1', [req.params.id]);
+    res.json({ ok: true });
+  });
+
+  r.delete('/leads/:id', auth('admin'), async (req, res) => {
+    await db.query('delete from leads where id = $1', [req.params.id]);
     res.json({ ok: true });
   });
 
